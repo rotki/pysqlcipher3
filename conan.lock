@@ -1,0 +1,13 @@
+{
+    "version": "0.5",
+    "requires": [
+        "openssl/3.5.10#da9860195189fb3a5812dc3243ec7869%1796212377.441"
+    ],
+    "build_requires": [
+        "strawberryperl/5.42.3.1#5107089b0a919bc78dba7681bbcc7cc1%1792571907.829",
+        "strawberryperl/5.32.1.1#8d114504d172cfea8ea1662d09b6333e%1751971032.423",
+        "nasm/2.16.01#325fa15b38c5a40f18fd3443b4dcb76c%1796200955.882"
+    ],
+    "python_requires": [],
+    "config_requires": []
+}
