@@ -2,6 +2,8 @@ sqlcipher/sqlite3.h
 build/*
 conan_output/*
 dist/*
-sqlcipher3.egg-info/*
+*.egg-info/
 _sqlite*.so
 uv.lock
+__pycache__/
+*.pyc
