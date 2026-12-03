@@ -2,65 +2,118 @@ name: Build wheels
 
 on:
   push:
+    branches: [main]
     tags:
-      - "[0-9]+.[0-9]+.[0-9]+"
-      - "[0-9]+.[0-9]+.[0-9]+-**"
-      - "v[0-9]+.[0-9]+.[0-9]+"
-      - "v[0-9]+.[0-9]+.[0-9]+-**"
+      - "v[0-9]+.[0-9]+.[0-9]+*"
   pull_request:
+  schedule:
+    # Monthly rebuild so a broken toolchain, runner image or Conan remote is
+    # noticed before the next release rather than during it.
+    - cron: "17 4 1 * *"
+  workflow_dispatch:
 
 permissions: {}
 
-env:
-  SQLCIPHER3_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  # Never cancel a push run (main or tag): it may be halfway through publishing.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  tests:
-    name: Run tests
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  version:
+    name: Determine version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
-    uses: ./.github/workflows/tests.yaml
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check tagged commit is on main
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tagged commit $GITHUB_SHA is not on main"
+            exit 1
+          fi
+
+      # Tags release their own version. Pushes to main get a unique dev
+      # version for TestPyPI, which never accepts the same version twice.
+      # Everything else builds with the default version from setup.py.
+      - name: Compute version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=""
+          if [[ "$REF" == refs/tags/* ]]; then
+            version="${TAG#v}"
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+|\.post[0-9]+)?$ ]]; then
+              echo "::error::Tag '$TAG' is not a supported PEP 440 version"
+              exit 1
+            fi
+          elif [[ "$EVENT" == push && "$REF" == refs/heads/main ]]; then
+            version="$(date -u +%Y.%-m.%-d).dev${GITHUB_RUN_NUMBER}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  tests:
+    name: Run tests
+    permissions:
+      contents: read
+    # actionlint does not support the newer $/ self-repository syntax yet.
+    uses: ./.github/workflows/tests.yaml  # zizmor: ignore[self-repository]
 
   sdist:
     name: Build source distribution
-    needs: tests
-    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/') || needs.tests.result == 'success') }}
-    runs-on: ubuntu-latest
+    needs: [version, tests]
+    if: ${{ !cancelled() && needs.tests.result == 'success' && needs.version.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      SQLCIPHER3_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.14"
 
-      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990  # v8.3.2
-        with:
-          enable-cache: false
-          version: "0.11.27"
+      - name: Install build tools
+        run: python -m pip install --require-hashes -r .github/requirements/ci.txt
 
       - name: Build sdist
-        run: uv build --sdist
+        env:
+          PIP_CONSTRAINT: ${{ github.workspace }}/.github/requirements/build.txt
+        run: python -m build --sdist
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+      - name: Check metadata
+        run: python -m twine check --strict dist/*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: sdist
+          name: dist-sdist
           path: dist/rotki_pysqlcipher3*.tar.gz
           if-no-files-found: error
 
   wheels:
     name: Build ${{ matrix.out }} wheels
-    needs: tests
-    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/') || needs.tests.result == 'success') }}
+    needs: [version, tests]
+    if: ${{ !cancelled() && needs.tests.result == 'success' && needs.version.result == 'success' }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:
@@ -69,38 +122,22 @@ jobs:
         include:
           - os: ubuntu-24.04
             cibw_archs: x86_64
-            cibw_build: "cp314-manylinux_* cp314t-manylinux_*"
-            cibw_skip: ""
             compile_target: x86_64
             out: x86_64-manylinux
           - os: ubuntu-24.04-arm
             cibw_archs: aarch64
-            cibw_build: "cp314-manylinux_* cp314t-manylinux_*"
-            cibw_skip: ""
             compile_target: armv8
             out: armv8-manylinux
-          - os: windows-latest
+          - os: windows-2025
             cibw_archs: AMD64
-            cibw_build: "cp314-*"
-            cibw_skip: ""
             compile_target: x86_64
-            out: x86_64-windows-cp314
-          - os: windows-latest
-            cibw_archs: AMD64
-            cibw_build: "cp314t-*"
-            cibw_skip: ""
-            compile_target: x86_64
-            out: x86_64-windows-cp314t
+            out: x86_64-windows
           - os: macos-15-intel
             cibw_archs: x86_64
-            cibw_build: "cp314-* cp314t-*"
-            cibw_skip: ""
             compile_target: x86_64
             out: x86_64-macos
           - os: macos-15
             cibw_archs: arm64
-            cibw_build: "cp314-* cp314t-*"
-            cibw_skip: ""
             compile_target: armv8
             out: armv8-macos
 
@@ -109,89 +146,123 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+      - name: Build wheels
+        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e  # v4.3.5
         with:
-          python-version: "3.14"
-
-      - name: Install cibuildwheel
-        run: python -m pip install cibuildwheel==3.3.0
-
-      - name: Build wheels for ${{ matrix.os }} ${{ matrix.cibw_archs }} ${{ matrix.cibw_build }}
-        run: python -m cibuildwheel --output-dir wheelhouse
+          output-dir: wheelhouse
         env:
           CIBW_BUILD_FRONTEND: build
-          CIBW_BUILD: ${{ matrix.cibw_build }}
-          CIBW_SKIP: ${{ matrix.cibw_skip }}
           CIBW_ARCHS: ${{ matrix.cibw_archs }}
-          CIBW_ENVIRONMENT: >
-            SQLCIPHER3_COMPILE_TARGET=${{ matrix.compile_target }}
-            SQLCIPHER3_VERSION=${{ env.SQLCIPHER3_VERSION }}
-          CIBW_BEFORE_ALL_LINUX: command -v yum >/dev/null && yum -y install perl-core || command -v apk >/dev/null && apk add perl || true
-          CIBW_TEST_COMMAND: python {project}/tests/wheel_smoke.py
+          # Plain variables are inherited on macOS and Windows and passed into
+          # the Linux container, so they never go through cibuildwheel's
+          # shell-style CIBW_ENVIRONMENT evaluation.
+          SQLCIPHER3_COMPILE_TARGET: ${{ matrix.compile_target }}
+          SQLCIPHER3_VERSION: ${{ needs.version.outputs.version }}
+          PIP_CONSTRAINT: ${{ github.workspace }}/.github/requirements/build.txt
+          CIBW_ENVIRONMENT_PASS_LINUX: SQLCIPHER3_COMPILE_TARGET SQLCIPHER3_VERSION
+          CIBW_ENVIRONMENT_LINUX: PIP_CONSTRAINT=/project/.github/requirements/build.txt
+          CIBW_BEFORE_ALL_LINUX: yum -y install perl-core
+          CIBW_TEST_COMMAND: python {project}/tests/wheel_smoke.py && python {project}/tests
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: wheels-${{ matrix.out }}
+          name: dist-wheels-${{ matrix.out }}
           path: wheelhouse/*.whl
           if-no-files-found: error
 
-  publish_testpypi:
-    name: Publish to TestPyPI
-    if: >-
-      ${{
-        !cancelled() &&
-        github.event_name == 'pull_request' &&
-        needs.sdist.result == 'success' &&
-        needs.wheels.result == 'success'
-      }}
+  attest:
+    name: Attest build provenance
+    if: ${{ startsWith(github.ref, 'refs/tags/') }}
     needs: [sdist, wheels]
-    runs-on: ubuntu-latest
-    environment: test-pypi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
-      id-token: write  # needed for PyPI Trusted Publishing
+      id-token: write  # needed to sign the attestation
+      attestations: write  # needed to store the attestation
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          pattern: wheels-*
+          pattern: dist-*
           path: dist
           merge-multiple: true
 
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
-          name: sdist
+          subject-path: dist/*
+
+  publish_testpypi:
+    name: Publish to TestPyPI
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [version, sdist, wheels]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: test-pypi
+      url: https://test.pypi.org/project/rotki-pysqlcipher3/${{ needs.version.outputs.version }}
+    permissions:
+      id-token: write  # needed for TestPyPI Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: dist-*
           path: dist
+          merge-multiple: true
 
       - name: Publish to TestPyPI
-        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33  # v1.14.2
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
+          # A re-run of the same workflow run reuses its dev version.
           skip-existing: true
 
   publish_pypi:
     name: Publish to PyPI
-    if: >-
-      ${{
-        !cancelled() &&
-        startsWith(github.ref, 'refs/tags/') &&
-        needs.sdist.result == 'success' &&
-        needs.wheels.result == 'success'
-      }}
-    needs: [sdist, wheels]
-    runs-on: ubuntu-latest
-    environment: pypi
+    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    needs: [version, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/rotki-pysqlcipher3/${{ needs.version.outputs.version }}
     permissions:
       id-token: write  # needed for PyPI Trusted Publishing
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          pattern: wheels-*
+          pattern: dist-*
           path: dist
           merge-multiple: true
 
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
-        with:
-          name: sdist
-          path: dist
-
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33  # v1.14.2
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+
+  github_release:
+    name: Create GitHub release
+    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    needs: [publish_pypi]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write  # needed to create the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List bundled library versions
+        run: python3 scripts/bundled_versions.py > release-notes.md
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create release with distributions attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: >-
+          gh release create "$TAG" dist/*
+          --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag
+          --notes-file release-notes.md --generate-notes

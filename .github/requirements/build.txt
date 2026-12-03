@@ -1,0 +1,7 @@
+# Build dependencies for the wheel build environment, applied as pip
+# constraints through PIP_CONSTRAINT in build.yml. Only top-level pins:
+# cibuildwheel adds its own constraints for shared packages (certifi,
+# packaging, requests, ...), and duplicating them here would conflict.
+conan==2.35.0
+setuptools==84.2.1
+wheel==0.48.0

@@ -40,4 +40,4 @@ package-dir = { "sqlcipher3" = "sqlcipher3" }
 
 [tool.cibuildwheel]
 build = "cp314-* cp314t-*"
-skip = "pp* *-musllinux_i686"
+skip = "*-musllinux_*"
