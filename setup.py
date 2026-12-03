@@ -13,12 +13,31 @@ import sys
 import sysconfig
 
 from setuptools import setup, Extension
+from setuptools.command.build_ext import build_ext
 
 
 DISTRIBUTION_NAME = 'rotki-pysqlcipher3'
 PACKAGE_NAME = 'sqlcipher3'
 DEFAULT_VERSION = '0.6.2'
-VERSION = os.getenv('SQLCIPHER3_VERSION', DEFAULT_VERSION).removeprefix('v') or DEFAULT_VERSION
+
+
+def get_version():
+    """SQLCIPHER3_VERSION when set (CI), else the version an sdist was made with."""
+    if version := os.getenv('SQLCIPHER3_VERSION', '').removeprefix('v'):
+        return version
+
+    # PKG-INFO exists only inside an sdist. Reading it keeps a wheel built
+    # from the sdist at the sdist's version instead of DEFAULT_VERSION.
+    if os.path.isfile('PKG-INFO'):
+        with open('PKG-INFO', encoding='utf-8') as pkg_info:
+            for line in pkg_info:
+                if line.startswith('Version:'):
+                    return line.split(':', 1)[1].strip()
+
+    return DEFAULT_VERSION
+
+
+VERSION = get_version()
 
 CONAN_ARCHS = {
     'x86_64': ['amd64', 'x86_64', 'x64'],
@@ -28,8 +47,6 @@ CONAN_ARCHS = {
 
 # define sqlite sources
 sources = glob.glob('src/*.c') + ['vendor/sqlite3.c']
-library_dirs = []
-include_dirs = []
 
 def get_native_arch():
     arch = platform.machine().lower()
@@ -71,9 +88,16 @@ def install_openssl(arch):
     if os.path.isdir('/lib') and any(e.startswith('libc.musl') for e in os.listdir('/lib')):
         build.append('openssl*')
 
-    subprocess.run(['conan', 'profile', 'detect', '-f'])
+    subprocess.run(['conan', 'profile', 'detect', '-f'], check=True)
     # Latest openssl need center2.conan.io instead of center.conan.io
-    subprocess.run(['conan', 'remote', 'update', 'conancenter', '--url=https://center2.conan.io'])
+    subprocess.run(
+        ['conan', 'remote', 'update', 'conancenter', '--url=https://center2.conan.io'],
+        check=True,
+    )
+
+    # conan.lock pins the exact recipe revisions; resolving anything outside
+    # it is an error rather than a silent upgrade.
+    lockfile = ['--lockfile=conan.lock'] if os.path.isfile('conan.lock') else []
 
     conan_output = os.path.join('conan_output', arch)
     result = subprocess.run([
@@ -81,10 +105,16 @@ def install_openssl(arch):
         *[x for s in settings for x in ('-s', s)],
         *[x for b in build for x in ('-b', b)],
         *[x for o in options for x in ('-o', o)],
+        *lockfile,
         '-of', conan_output, '--deployer=direct_deploy', '--format=json', '.'
-        ], stdout=subprocess.PIPE).stdout.decode()
+        ], stdout=subprocess.PIPE, check=True).stdout.decode()
 
     conan_info = json.loads(result)
+
+    # Log what was actually linked so the build log records it.
+    for dep in conan_info['graph']['nodes'].values():
+        if dep.get('ref') and dep.get('context') == 'host':
+            print(f"conan: linking {dep['ref']} package_id={dep.get('package_id')}")
 
     return conan_info
 
@@ -101,6 +131,34 @@ def add_deps(conan_info):
         include_dirs.append(os.path.join(package_folder, 'include'))
 
     return library_dirs, include_dirs
+
+class ConanBuildExt(build_ext):
+    """Fetch OpenSSL through Conan right before compiling.
+
+    Doing this here instead of at import time means building an sdist, or
+    any other command that compiles nothing, does not install OpenSSL.
+    Without Conan installed, the build falls back to the system OpenSSL.
+    """
+
+    def run(self):
+        try:
+            import conan  # noqa: F401
+        except ImportError:
+            pass
+        else:
+            arch = get_arch()
+            if arch == 'universal2':
+                # https://docs.conan.io/2/reference/tools/cmake/cmaketoolchain.html#conan-tools-cmaketoolchain-universal-binaries
+                conan_info = install_openssl('armv8|x86_64')
+            else:
+                conan_info = install_openssl(arch)
+            library_dirs, include_dirs = add_deps(conan_info)
+            for ext in self.extensions:
+                ext.library_dirs[:0] = library_dirs
+                ext.include_dirs[:0] = include_dirs
+
+        super().run()
+
 
 def quote_argument(arg: str) -> str:
     is_cibuildwheel = os.environ.get('CIBUILDWHEEL', '0') == '1'
@@ -144,20 +202,7 @@ if __name__ == '__main__':
         ('inline', '__inline'),
     ]
 
-    try:
-        import conan
-    except ImportError:
-        library_dirs = include_dirs = []
-    else:
-        # Configure the compiler
-        arch = get_arch()
-        if arch == "universal2":
-            # https://docs.conan.io/2/reference/tools/cmake/cmaketoolchain.html#conan-tools-cmaketoolchain-universal-binaries
-            conan_info = install_openssl("armv8|x86_64")
-        else:
-            conan_info = install_openssl(arch)
-        library_dirs, include_dirs = add_deps(conan_info)
-
+    include_dirs = []
     python_include = sysconfig.get_path('include')
     include_dirs.extend(['./src', './vendor'])
     if python_include:
@@ -179,11 +224,25 @@ if __name__ == '__main__':
         # Include math library, required for fts5, and crypto.
         extra_link_args.extend(['-lm', '-lcrypto'])
 
+    # Trim the statically linked libraries. Only the Python init function
+    # has to be visible, so dropping unused sections and debug info and
+    # hiding OpenSSL's symbols shrinks the module without changing behavior.
+    # Hidden OpenSSL symbols also cannot clash with another libcrypto loaded
+    # in the same process (e.g. the one behind Python's ssl module).
+    if sys.platform == 'darwin':
+        extra_link_args.extend(['-Wl,-dead_strip', '-Wl,-x'])
+    elif sys.platform.startswith('linux'):
+        extra_compile_args.extend(['-ffunction-sections', '-fdata-sections'])
+        extra_link_args.extend([
+            '-Wl,--gc-sections',
+            '-Wl,--exclude-libs,ALL',
+            '-Wl,--strip-debug',
+        ])
+
     module = Extension(
         name='sqlcipher3._sqlite3',
         sources=sources,
         define_macros=define_macros,
-        library_dirs=library_dirs,
         include_dirs=include_dirs,
         extra_compile_args=extra_compile_args,
         extra_link_args=extra_link_args,
@@ -194,4 +253,5 @@ if __name__ == '__main__':
         version=VERSION,
         package_dir={PACKAGE_NAME: PACKAGE_NAME},
         packages=[PACKAGE_NAME],
-        ext_modules=[module])
+        ext_modules=[module],
+        cmdclass={'build_ext': ConanBuildExt})

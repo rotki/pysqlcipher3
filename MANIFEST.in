@@ -10,3 +10,6 @@ include vendor/*.c
 include conanfile.py
 
 global-exclude *~ *.pyc
+include conan.lock
+include vendor/SQLCIPHER_VERSION
+recursive-include tests *.py
