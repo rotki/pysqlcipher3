@@ -5,7 +5,11 @@ import sysconfig
 import unittest
 
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(__file__))
+import sqlcipher3
+
+# Run the subprocess next to the sqlcipher3 package this test run imported,
+# so it checks the same build: an installed wheel or an in-place build.
+PACKAGE_PARENT = os.path.dirname(os.path.dirname(os.path.abspath(sqlcipher3.__file__)))
 FREE_THREADED = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
 IMPORT_WITHOUT_GIL = """
 import sys
@@ -26,7 +30,7 @@ class FreeThreadingTests(unittest.TestCase):
         env["PYTHONWARNINGS"] = "error::RuntimeWarning"
         result = subprocess.run(
             [sys.executable, "-c", IMPORT_WITHOUT_GIL],
-            cwd=PROJECT_ROOT,
+            cwd=PACKAGE_PARENT,
             env=env,
             capture_output=True,
             check=False,

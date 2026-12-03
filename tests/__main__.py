@@ -3,7 +3,10 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+# Appended, not prepended: an installed wheel in site-packages wins over the
+# source tree, so CI can run this suite against the built wheel. With an
+# in-place build (setup.py build_ext -i) the source tree is still found.
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tests.backup import suite as backup_suite
 from tests.dbapi import suite as dbapi_suite
