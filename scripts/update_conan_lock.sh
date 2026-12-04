@@ -36,6 +36,10 @@ for target in "${TARGETS[@]}"; do
   lock_args=(--lockfile-out="$LOCK")
   if [[ -f "$LOCK" ]]; then
     lock_args+=(--lockfile="$LOCK" --lockfile-partial)
+  else
+    # Without --lockfile, Conan loads the committed conan.lock next to
+    # conanfile.py, and its stale entries would carry over. Start empty.
+    lock_args+=(--lockfile="")
   fi
   # shellcheck disable=SC2086
   "$CONAN" lock create . $target -s:a build_type=Release \
