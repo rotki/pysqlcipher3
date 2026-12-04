@@ -82,7 +82,8 @@ def install_openssl(arch):
         settings.append('os=Linux')
 
     settings.append('arch=%s' % arch)
-    options.append('openssl/*:no_zlib=True')
+    # The OpenSSL features to leave out are in conanfile.py, shared with
+    # scripts/update_conan_lock.sh; only platform-specific options go here.
 
     # Outside Linux the recipe sets OPENSSLDIR to its package folder, whose
     # name Conan randomizes per build, and OpenSSL embeds that path. Pin it so

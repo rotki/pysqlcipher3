@@ -41,9 +41,9 @@ for target in "${TARGETS[@]}"; do
     # conanfile.py, and its stale entries would carry over. Start empty.
     lock_args+=(--lockfile="")
   fi
+  # OpenSSL options come from conanfile.py, as in setup.py.
   # shellcheck disable=SC2086
-  "$CONAN" lock create . $target -s:a build_type=Release \
-    -o 'openssl/*:no_zlib=True' "${lock_args[@]}"
+  "$CONAN" lock create . $target -s:a build_type=Release "${lock_args[@]}"
 done
 
 mv "$LOCK" conan.lock

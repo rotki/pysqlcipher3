@@ -63,6 +63,9 @@ passing on it. If a platform could not be built locally, say which.
   compatible with existing rotki databases; 5.x changes the on-disk format.
 - OpenSSL: stay on a supported series, preferably the current LTS. After changing the version
   in `conanfile.py`, run `scripts/update_conan_lock.sh` and commit `conan.lock` with it.
+  `conanfile.py` also lists the OpenSSL features left out of the build. Before disabling
+  another, check that SQLCipher (`sqlcipher_openssl_*` in `vendor/sqlite3.c`) never calls it;
+  never disable asm or threads.
 - After either update, change the versions listed in README.md's Installation section;
   `python scripts/bundled_versions.py --check` (run in CI) fails until they match.
 - Actions and Python tools: Dependabot updates them monthly. Pin actions by full commit SHA with
