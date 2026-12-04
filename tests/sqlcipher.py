@@ -153,26 +153,39 @@ class SQLCipherTests(unittest.TestCase):
         conn.execute('CREATE TABLE secrets (id INTEGER PRIMARY KEY, value TEXT)')
         errors = []
         stop = threading.Event()
+        ready = [threading.Event() for _ in range(4)]
 
-        def reader():
+        def reader(ready):
             try:
                 reader_conn = connect(self.path, PASSWORD)
-                while not stop.is_set():
-                    reader_conn.execute('SELECT count(*) FROM secrets').fetchone()
-                reader_conn.close()
+                try:
+                    while not stop.is_set():
+                        reader_conn.execute('SELECT count(*) FROM secrets').fetchone()
+                        ready.set()
+                finally:
+                    reader_conn.close()
             except Exception as e:  # collected and asserted below
                 errors.append(e)
 
-        threads = [threading.Thread(target=reader) for _ in range(4)]
+        # Daemon threads, and bounded waits, so a failure here can never
+        # leave readers running and keep the test process from exiting.
+        threads = [threading.Thread(target=reader, args=(r,), daemon=True) for r in ready]
         for thread in threads:
             thread.start()
-        for i in range(200):
-            conn.execute('INSERT INTO secrets (value) VALUES (?)', (f'row-{i}',))
-        stop.set()
-        for thread in threads:
-            thread.join()
-        conn.close()
+        try:
+            # Start writing only once every reader has run a query, so the
+            # writes really overlap with reads.
+            for event in ready:
+                self.assertTrue(event.wait(timeout=30), 'a reader never ran a query')
+            for i in range(200):
+                conn.execute('INSERT INTO secrets (value) VALUES (?)', (f'row-{i}',))
+        finally:
+            stop.set()
+            for thread in threads:
+                thread.join(timeout=30)
+            conn.close()
 
+        self.assertFalse([t for t in threads if t.is_alive()], 'reader threads did not stop')
         self.assertEqual(errors, [])
         conn = connect(self.path, PASSWORD)
         self.assertEqual(conn.execute('SELECT count(*) FROM secrets').fetchone()[0], 200)
