@@ -81,7 +81,8 @@ jobs:
     name: Build source distribution
     needs: [version]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Includes an OpenSSL build for the wheel from the sdist (about 5 minutes).
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
@@ -110,6 +111,33 @@ jobs:
 
       - name: Check metadata
         run: python -m twine check --strict dist/*
+
+      # Build a wheel from the published archive, as anyone without a
+      # matching wheel would, and run the release checks against it. The
+      # version must come from the sdist's PKG-INFO, so the variable is unset.
+      - name: Build and test a wheel from the sdist
+        env:
+          PIP_CONSTRAINT: ${{ github.workspace }}/.github/requirements/build.txt
+          SQLCIPHER3_VERSION: ""
+        run: |
+          sdist=$(echo dist/rotki_pysqlcipher3-*.tar.gz)
+          expected=$(basename "$sdist" .tar.gz)
+          expected=${expected#rotki_pysqlcipher3-}
+          work="$RUNNER_TEMP/sdist-check"
+          mkdir -p "$work"
+          tar -xzf "$sdist" -C "$work"
+          python -m pip wheel --no-deps -w "$work/wheel" "$sdist"
+          python -m venv "$work/venv"
+          "$work/venv/bin/pip" install "$work"/wheel/*.whl
+          cd "$work"
+          actual=$(venv/bin/python -c "import importlib.metadata as m; print(m.version('rotki-pysqlcipher3'))")
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Wheel built from the sdist is $actual, expected $expected"
+            exit 1
+          fi
+          src="$work/rotki_pysqlcipher3-$expected"
+          CIBUILDWHEEL=1 venv/bin/python "$src/tests/wheel_smoke.py"
+          venv/bin/python "$src/tests"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

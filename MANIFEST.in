@@ -13,4 +13,6 @@ global-exclude *~ *.pyc
 include conan.lock
 include vendor/SQLCIPHER_VERSION
 recursive-include tests *.py
+# tests/wheel_smoke.py reads the pinned versions through this script.
+include scripts/bundled_versions.py
 include tests/fixtures/*.db
