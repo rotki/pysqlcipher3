@@ -18,10 +18,11 @@ LOCK="$(mktemp "$ROOT/conan.lock.XXXXXX")"
 trap 'rm -f "$LOCK"' EXIT
 rm -f "$LOCK"
 
-# Conan refuses to run without a default profile, which a fresh Conan home
-# (or the private one setup.py uses) does not have yet. The settings below
-# override everything that matters in it.
-"$CONAN" profile detect --exist-ok >/dev/null
+# Resolve with a freshly detected profile of our own, as setup.py does, not
+# the Conan home's default: [options] in that profile would override the
+# OpenSSL options in conanfile.py. The settings below override the rest.
+PROFILE=rotki-pysqlcipher3
+"$CONAN" profile detect --name "$PROFILE" --force >/dev/null
 
 # os, arch, compiler settings for each wheel target in build.yml
 TARGETS=(
@@ -43,7 +44,7 @@ for target in "${TARGETS[@]}"; do
   fi
   # OpenSSL options come from conanfile.py, as in setup.py.
   # shellcheck disable=SC2086
-  "$CONAN" lock create . $target -s:a build_type=Release "${lock_args[@]}"
+  "$CONAN" lock create . -pr:a "$PROFILE" $target -s:a build_type=Release "${lock_args[@]}"
 done
 
 mv "$LOCK" conan.lock
