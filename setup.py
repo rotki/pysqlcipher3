@@ -99,6 +99,12 @@ def install_openssl(arch):
     elif platform.system() == 'Darwin':
         options.append('openssl/*:openssldir=/usr/local/ssl')
         options.append('openssl/*:no_autoload_config=True')
+    else:
+        # OPENSSLDIR is /etc/ssl here, so autoloading would read the distro's
+        # openssl.cnf, written for the system OpenSSL. It can enable providers
+        # (FIPS, crypto-policies) the bundled one cannot load and makes
+        # behavior vary by distro. Ignore it, as on the other platforms.
+        options.append('openssl/*:no_autoload_config=True')
 
     build = ['missing']
 
