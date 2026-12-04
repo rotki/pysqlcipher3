@@ -83,6 +83,18 @@ def install_openssl(arch):
     settings.append('arch=%s' % arch)
     options.append('openssl/*:no_zlib=True')
 
+    # Outside Linux the recipe sets OPENSSLDIR to its package folder, whose
+    # name Conan randomizes per build, and OpenSSL embeds that path. Pin it so
+    # rebuilds are byte-identical. That folder never exists on a user's
+    # machine, so no openssl.cnf was ever loaded there; turning off config
+    # autoloading keeps it that way now that the path is a real location.
+    if platform.system() == 'Windows':
+        options.append('openssl/*:openssldir=C:/Program Files/Common Files/SSL')
+        options.append('openssl/*:no_autoload_config=True')
+    elif platform.system() == 'Darwin':
+        options.append('openssl/*:openssldir=/usr/local/ssl')
+        options.append('openssl/*:no_autoload_config=True')
+
     build = ['missing']
 
     # Need to compile openssl if musllinux.
