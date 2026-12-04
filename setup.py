@@ -40,6 +40,9 @@ def get_version():
 
 VERSION = get_version()
 
+# The Conan profile setup.py detects and builds with; see install_openssl().
+CONAN_PROFILE = 'rotki-pysqlcipher3'
+
 CONAN_ARCHS = {
     'x86_64': ['amd64', 'x86_64', 'x64'],
     'x86': ['i386', 'i686', 'x86'],
@@ -113,8 +116,7 @@ def install_openssl(arch):
     if os.path.isdir('/lib') and any(e.startswith('libc.musl') for e in os.listdir('/lib')):
         build.append('openssl*')
 
-    # Use a Conan home of our own unless the caller chose one, so building
-    # never rewrites the user's default profile or remotes. A fresh home also
+    # Use a Conan home of our own unless the caller chose one. A fresh home
     # gets Conan's default ConanCenter remote, and keeps the paths OpenSSL
     # embeds the same for a given checkout (see reproducible builds).
     env = os.environ.copy()
@@ -122,11 +124,17 @@ def install_openssl(arch):
     # Run the Conan that ConanBuildExt found importable, not whichever
     # `conan` comes first on PATH.
     conan = [sys.executable, '-m', 'conans.conan']
-    subprocess.run([*conan, 'profile', 'detect', '--force'], check=True, env=env)
+    # Detect into a profile of our own and build with only that one, so a
+    # caller's CONAN_HOME keeps its default profile, and [options] in it
+    # cannot override the OpenSSL options in conanfile.py.
+    subprocess.run(
+        [*conan, 'profile', 'detect', '--name', CONAN_PROFILE, '--force'],
+        check=True, env=env)
 
     conan_output = os.path.join('conan_output', arch)
     result = subprocess.run([
         *conan, 'install',
+        '-pr:a', CONAN_PROFILE,
         *[x for s in settings for x in ('-s', s)],
         *[x for b in build for x in ('-b', b)],
         *[x for o in options for x in ('-o', o)],
