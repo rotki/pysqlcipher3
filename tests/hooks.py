@@ -270,6 +270,10 @@ class TraceCallbackTests(unittest.TestCase):
         self.addCleanup(os.unlink, 'tracecb.db')
         con1 = sqlite.connect('tracecb.db', isolation_level=None)
         con2 = sqlite.connect('tracecb.db')
+        # Cleanups run in reverse, so these close before the unlink above.
+        # Windows cannot delete a file that is still open.
+        self.addCleanup(con1.close)
+        self.addCleanup(con2.close)
         con1.set_trace_callback(trace)
         cur = con1.cursor()
         cur.execute(queries[0])
@@ -288,6 +292,10 @@ class TestBusyHandlerTimeout(unittest.TestCase):
         self.addCleanup(os.unlink, 'busy.db')
         conn1 = sqlite.connect('busy.db')
         conn2 = sqlite.connect('busy.db')
+        # Cleanups run in reverse, so these close before the unlink above.
+        # Windows cannot delete a file that is still open.
+        self.addCleanup(conn1.close)
+        self.addCleanup(conn2.close)
         conn2.set_busy_handler(custom_handler)
 
         conn1.execute('begin exclusive')

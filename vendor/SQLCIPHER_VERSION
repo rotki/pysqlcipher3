@@ -1,0 +1,5 @@
+tag=v4.21.0
+commit=367f8d64f4252a7c1dd478a56ebe4b31c66b1867
+source=https://github.com/sqlcipher/sqlcipher
+sqlite3.c.sha256=cde625f66868fbaed5a3aacb398692b21f1290f3ccc3971b8590154b09094290
+sqlite3.h.sha256=e36eb6ed4de77e56a633866a8f84ed339785662d0cf79cf099f420b638bf28ec

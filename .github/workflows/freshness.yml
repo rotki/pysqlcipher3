@@ -1,0 +1,61 @@
+name: Dependency freshness
+
+# Dependabot does not track the vendored SQLCipher amalgamation or the OpenSSL
+# version pinned in conanfile.py. This checks them monthly and keeps a single
+# open issue up to date while anything is behind.
+
+on:
+  schedule:
+    - cron: "23 5 1 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check SQLCipher and OpenSSL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write  # needed to open or update the tracking issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Check versions
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          python scripts/check_freshness.py > report.md || status=$?
+          # 2 means the check itself failed; never post that as the report.
+          if [ "$status" -gt 1 ] || [ ! -s report.md ]; then
+            echo "::error::Freshness check failed (status $status)"
+            exit 1
+          fi
+          echo "outdated=$([ "$status" -eq 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update tracking issue
+        if: ${{ steps.check.outputs.outdated == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "Bundled dependencies are out of date"
+        run: |
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "in:title \"$TITLE\"" --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file report.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file report.md
+          fi

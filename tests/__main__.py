@@ -3,7 +3,10 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+# Appended, not prepended: an installed wheel in site-packages wins over the
+# source tree, so CI can run this suite against the built wheel. With an
+# in-place build (setup.py build_ext -i) the source tree is still found.
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tests.backup import suite as backup_suite
 from tests.dbapi import suite as dbapi_suite
@@ -11,6 +14,7 @@ from tests.factory import suite as factory_suite
 from tests.free_threading import suite as free_threading_suite
 from tests.hooks import suite as hooks_suite
 from tests.regression import suite as regression_suite
+from tests.sqlcipher import suite as sqlcipher_suite
 from tests.transactions import suite as transactions_suite
 from tests.thread_safety import suite as thread_safety_suite
 from tests.ttypes import suite as types_suite
@@ -27,6 +31,7 @@ def test(verbosity=1, failfast=False):
         factory_suite(),
         hooks_suite(),
         regression_suite(),
+        sqlcipher_suite(),
         transactions_suite(),
         types_suite(),
         userfunctions_suite()))

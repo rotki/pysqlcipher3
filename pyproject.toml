@@ -1,8 +1,10 @@
 [build-system]
 requires = [
-    "setuptools>=69",
-    "conan>=2.0",
-    "wheel"
+    # 70.1 builds wheels without the separate wheel package.
+    "setuptools>=70.1",
+    # 2.10 is the first release that defaults to the current ConanCenter
+    # server (center2.conan.io); older ones cannot resolve conan.lock.
+    "conan>=2.10",
 ]
 build-backend = "setuptools.build_meta"
 
@@ -38,6 +40,20 @@ Upstream = "https://github.com/coleifer/sqlcipher3"
 [tool.setuptools]
 package-dir = { "sqlcipher3" = "sqlcipher3" }
 
+# Shared by build.yml, reproducibility.yml and local cibuildwheel runs, so the
+# reproducibility check builds exactly like a release. Only constants belong
+# here: cibuildwheel evaluates `environment` as shell.
 [tool.cibuildwheel]
 build = "cp314-* cp314t-*"
-skip = "pp* *-musllinux_i686"
+skip = "*-musllinux_*"
+build-frontend = "build"
+test-command = "python {project}/tests/wheel_smoke.py && python {project}/tests"
+
+[tool.cibuildwheel.linux]
+before-all = "yum -y install perl-core"
+environment-pass = ["SQLCIPHER3_COMPILE_TARGET", "SQLCIPHER3_VERSION", "SOURCE_DATE_EPOCH"]
+environment = { PIP_CONSTRAINT = "/project/.github/requirements/build.txt" }
+
+[tool.cibuildwheel.macos]
+# Keep archive member timestamps out of the link.
+environment = { ZERO_AR_DATE = "1" }
