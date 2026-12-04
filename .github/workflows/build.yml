@@ -14,9 +14,12 @@ on:
 
 permissions: {}
 
+# A new PR push cancels the previous run for that PR. Every other run (main,
+# tags, schedule, dispatch) gets a group of its own: a shared group would hold
+# only one pending run and cancel the rest, skipping a merge's TestPyPI build.
+# Parallel main builds are safe because each dev version is unique.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  # Never cancel a push run (main or tag): it may be halfway through publishing.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
