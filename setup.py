@@ -210,6 +210,10 @@ if __name__ == '__main__':
         ('SQLITE_TEMP_STORE', '2'),
         ('SQLITE_THREADSAFE', '1'),
         ('SQLITE_EXTRA_INIT', 'sqlcipher_extra_init'),
+        # Also run SQLCipher's setup inside sqlite3_initialize()'s mutex, so
+        # no connection can reach the codec before it is ready (recommended
+        # by SQLCipher since 4.21.0; it needs SQLITE_EXTRA_INIT as well).
+        ('SQLITE_EXTRA_INIT_MUTEXED', 'sqlcipher_extra_init'),
         ('SQLITE_EXTRA_SHUTDOWN', 'sqlcipher_extra_shutdown'),
         ('HAVE_STDINT_H', '1'),
         # Increase the maximum number of "host parameters".
