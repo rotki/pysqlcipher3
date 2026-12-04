@@ -74,7 +74,8 @@ def check(v: dict[str, str]) -> list[str]:
         f'SQLCipher {v["sqlcipher"]} (SQLite {v["sqlite"]})',
         f'OpenSSL {v["openssl"]}',
     ):
-        if text not in readme:
+        # A plain substring test would accept "OpenSSL 3.5.1" inside "OpenSSL 3.5.10".
+        if not re.search(re.escape(text) + r'(?![\d.])', readme):
             problems.append(f'README.md does not mention "{text}"; update the bundled versions list.')
 
     requested = requested_openssl()
