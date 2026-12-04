@@ -118,11 +118,14 @@ def install_openssl(arch):
     # embeds the same for a given checkout (see reproducible builds).
     env = os.environ.copy()
     env.setdefault('CONAN_HOME', os.path.abspath(os.path.join('build', 'conan-home')))
-    subprocess.run(['conan', 'profile', 'detect', '--force'], check=True, env=env)
+    # Run the Conan that ConanBuildExt found importable, not whichever
+    # `conan` comes first on PATH.
+    conan = [sys.executable, '-m', 'conans.conan']
+    subprocess.run([*conan, 'profile', 'detect', '--force'], check=True, env=env)
 
     conan_output = os.path.join('conan_output', arch)
     result = subprocess.run([
-        'conan', 'install',
+        *conan, 'install',
         *[x for s in settings for x in ('-s', s)],
         *[x for b in build for x in ('-b', b)],
         *[x for o in options for x in ('-o', o)],
