@@ -13,3 +13,4 @@ global-exclude *~ *.pyc
 include conan.lock
 include vendor/SQLCIPHER_VERSION
 recursive-include tests *.py
+include tests/fixtures/*.db
