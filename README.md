@@ -43,6 +43,9 @@ nothing needs to be installed on the system. Current versions:
 * SQLCipher 4.21.0 (SQLite 3.54.1), see `vendor/SQLCIPHER_VERSION`
 * OpenSSL 3.5.10 (LTS), see `conanfile.py` and `conan.lock`
 
+OpenSSL is built with only the parts SQLCipher uses (AES-256-CBC, SHA-1/256/512,
+HMAC, PBKDF2 and the random generator); `conanfile.py` lists what is left out.
+
 Python compatibility
 --------------------
 
