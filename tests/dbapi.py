@@ -28,6 +28,7 @@ from sqlcipher3 import dbapi2 as sqlite
 #from test.support import TESTFN, unlink
 TESTFN = 'pysqlite3_test'
 from os import unlink
+from contextlib import closing
 
 
 class ModuleTests(unittest.TestCase):
@@ -178,7 +179,9 @@ class ConnectionTests(unittest.TestCase):
             def __fspath__(self):
                 return TESTFN
         path = Path()
-        with sqlite.connect(path) as cx:
+        # Close explicitly: the context manager only commits, and Windows
+        # cannot delete a file that is still open.
+        with closing(sqlite.connect(path)) as cx, cx:
             cx.execute('create table test(id integer)')
 
     def test_OpenUri(self):
@@ -187,11 +190,11 @@ class ConnectionTests(unittest.TestCase):
                 sqlite.connect(':memory:', uri=True)
             return
         self.addCleanup(unlink, TESTFN)
-        with sqlite.connect(TESTFN) as cx:
+        with closing(sqlite.connect(TESTFN)) as cx, cx:
             cx.execute('create table test(id integer)')
-        with sqlite.connect('file:' + TESTFN, uri=True) as cx:
+        with closing(sqlite.connect('file:' + TESTFN, uri=True)) as cx, cx:
             cx.execute('insert into test(id) values(0)')
-        with sqlite.connect('file:' + TESTFN + '?mode=ro', uri=True) as cx:
+        with closing(sqlite.connect('file:' + TESTFN + '?mode=ro', uri=True)) as cx, cx:
             with self.assertRaises(sqlite.OperationalError):
                 cx.execute('insert into test(id) values(1)')
 
