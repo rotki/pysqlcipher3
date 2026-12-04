@@ -9,7 +9,8 @@ jobs:
   tests:
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Build and tests take about a minute.
+    timeout-minutes: 10
     permissions:
       contents: read
     strategy:
