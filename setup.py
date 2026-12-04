@@ -5,6 +5,7 @@
 # MANY THANKS to @laggykiller for implementing all of this so we can enjoy
 # wheels (within wheels, within wheels).
 import glob
+import importlib.util
 import json
 import os
 import platform
@@ -113,17 +114,15 @@ def install_openssl(arch):
     env.setdefault('CONAN_HOME', os.path.abspath(os.path.join('build', 'conan-home')))
     subprocess.run(['conan', 'profile', 'detect', '--force'], check=True, env=env)
 
-    # conan.lock pins the exact recipe revisions; resolving anything outside
-    # it is an error rather than a silent upgrade.
-    lockfile = ['--lockfile=conan.lock'] if os.path.isfile('conan.lock') else []
-
     conan_output = os.path.join('conan_output', arch)
     result = subprocess.run([
         'conan', 'install',
         *[x for s in settings for x in ('-s', s)],
         *[x for b in build for x in ('-b', b)],
         *[x for o in options for x in ('-o', o)],
-        *lockfile,
+        # conan.lock pins the exact recipe revisions; resolving anything
+        # outside it is an error rather than a silent upgrade.
+        '--lockfile=conan.lock',
         '-of', conan_output, '--deployer=direct_deploy', '--format=json', '.'
         ], stdout=subprocess.PIPE, check=True, env=env).stdout.decode()
 
@@ -159,17 +158,10 @@ class ConanBuildExt(build_ext):
     """
 
     def run(self):
-        try:
-            import conan  # noqa: F401
-        except ImportError:
-            pass
-        else:
+        if importlib.util.find_spec('conan') is not None:
             arch = get_arch()
-            if arch == 'universal2':
-                # https://docs.conan.io/2/reference/tools/cmake/cmaketoolchain.html#conan-tools-cmaketoolchain-universal-binaries
-                conan_info = install_openssl('armv8|x86_64')
-            else:
-                conan_info = install_openssl(arch)
+            # universal2: https://docs.conan.io/2/reference/tools/cmake/cmaketoolchain.html#conan-tools-cmaketoolchain-universal-binaries
+            conan_info = install_openssl('armv8|x86_64' if arch == 'universal2' else arch)
             library_dirs, include_dirs = add_deps(conan_info)
             for ext in self.extensions:
                 ext.library_dirs[:0] = library_dirs
@@ -257,10 +249,9 @@ if __name__ == '__main__':
             '-Wl,-exported_symbol,_PyInit__sqlite3',
             '-Wl,-dead_strip',
             '-Wl,-x',
-            # Drop the debug map, which records the absolute paths and
-            # modification times of the object files. Those come from
-            # cibuildwheel's random temporary directory, so without this two
-            # builds of the same commit differ.
+            # Drop the debug map, which would record the absolute paths and
+            # modification times of the object files, the same way
+            # --strip-debug does on Linux.
             '-Wl,-S',
         ])
     elif sys.platform.startswith('linux'):

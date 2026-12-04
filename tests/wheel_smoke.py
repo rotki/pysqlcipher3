@@ -3,41 +3,35 @@
 Each check names what it verifies, so a failure says exactly what is wrong
 with the wheel. Run as: python tests/wheel_smoke.py
 """
-import json
-import re
+import os
 import sys
 import sysconfig
 import tempfile
 from pathlib import Path
 
-GIL_DISABLED_BUILD = bool(sysconfig.get_config_var('Py_GIL_DISABLED'))
-
-from sqlcipher3 import dbapi2 as sqlite  # noqa: E402
+import sqlcipher3
+from sqlcipher3 import dbapi2 as sqlite
 
 ROOT = Path(__file__).resolve().parent.parent
-PASSWORD = "smoke'test"
+sys.path.insert(0, str(ROOT / 'scripts'))
+from bundled_versions import read_versions  # noqa: E402
+
+GIL_DISABLED_BUILD = bool(sysconfig.get_config_var('Py_GIL_DISABLED'))
+KEY_PRAGMA = "PRAGMA key='smoke''test'"
 MARKER = b'smoke-test-plaintext-marker'
 
 
-def expected_versions():
-    sqlcipher = dict(
-        line.split('=', 1)
-        for line in (ROOT / 'vendor' / 'SQLCIPHER_VERSION').read_text().splitlines()
-        if '=' in line
-    )
-    header = (ROOT / 'vendor' / 'sqlite3.h').read_text()
-    sqlite_version = re.search(r'#define SQLITE_VERSION\s+"([^"]+)"', header).group(1)
-    lock = json.loads((ROOT / 'conan.lock').read_text())
-    openssl = next(r for r in lock['requires'] if r.startswith('openssl/'))
-    return {
-        'sqlcipher': sqlcipher['tag'].removeprefix('v'),
-        'sqlite': sqlite_version,
-        'openssl': openssl.removeprefix('openssl/').split('#', 1)[0],
-    }
+def check_source():
+    """Under cibuildwheel the checks must run against the installed wheel."""
+    if os.environ.get('CIBUILDWHEEL') != '1':
+        return 'not under cibuildwheel, module source not checked'
+    module = Path(sqlcipher3.__file__).resolve()
+    assert ROOT not in module.parents, f'imported {module} from the source tree, not the wheel'
+    return f'testing the installed wheel ({module.parent})'
 
 
 def check_versions():
-    expected = expected_versions()
+    expected = read_versions()
     conn = sqlite.connect(':memory:')
     conn.execute("PRAGMA key='x'")
     cipher_version = conn.execute('PRAGMA cipher_version').fetchone()[0]
@@ -62,7 +56,7 @@ def check_versions():
 def check_encryption(directory):
     path = Path(directory) / 'smoke.db'
     conn = sqlite.connect(str(path))
-    conn.execute(f"PRAGMA key='{PASSWORD.replace(chr(39), chr(39) * 2)}'")
+    conn.execute(KEY_PRAGMA)
     conn.execute('PRAGMA journal_mode=WAL')
     conn.execute('CREATE TABLE t (value BLOB)')
     conn.execute('INSERT INTO t VALUES (?)', (MARKER,))
@@ -75,7 +69,7 @@ def check_encryption(directory):
     assert MARKER not in data, 'plaintext found in the database file'
 
     conn = sqlite.connect(str(path))
-    conn.execute(f"PRAGMA key='{PASSWORD.replace(chr(39), chr(39) * 2)}'")
+    conn.execute(KEY_PRAGMA)
     rows = conn.execute('SELECT value FROM t').fetchall()
     conn.close()
     assert rows == [(MARKER,)], f'reopened database returned {rows!r}'
@@ -101,9 +95,8 @@ def check_gil():
 
 
 def main():
-    checks = [check_versions, check_gil]
     with tempfile.TemporaryDirectory() as directory:
-        results = [check() for check in checks] + [check_encryption(directory)]
+        results = [check_source(), check_versions(), check_gil(), check_encryption(directory)]
     for result in results:
         print(f'ok: {result}')
 

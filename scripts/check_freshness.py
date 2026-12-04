@@ -18,9 +18,9 @@ import os
 import re
 import sys
 import urllib.request
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+# Run as `python scripts/check_freshness.py`, so scripts/ is on sys.path.
+from bundled_versions import read_sqlcipher_info, requested_openssl
 
 
 def github_api(path: str) -> dict:
@@ -39,12 +39,7 @@ def parse_version(text: str) -> tuple[int, ...]:
 
 
 def check_sqlcipher() -> tuple[bool, str]:
-    info = dict(
-        line.split('=', 1)
-        for line in (ROOT / 'vendor' / 'SQLCIPHER_VERSION').read_text().splitlines()
-        if '=' in line
-    )
-    current = info['tag']
+    current = read_sqlcipher_info()['tag']
     latest = github_api('repos/sqlcipher/sqlcipher/releases/latest')['tag_name']
     if parse_version(latest) > parse_version(current):
         return False, (
@@ -55,11 +50,9 @@ def check_sqlcipher() -> tuple[bool, str]:
 
 
 def check_openssl() -> tuple[bool, str]:
-    conanfile = (ROOT / 'conanfile.py').read_text()
-    match = re.search(r"openssl/([0-9][0-9a-z.]*)", conanfile)
-    if match is None:
+    current = requested_openssl()
+    if current is None:
         return False, '- [ ] **OpenSSL**: no `openssl/<version>` requirement found in conanfile.py.'
-    current = match.group(1)
 
     content = github_api(
         'repos/conan-io/conan-center-index/contents/recipes/openssl/config.yml',

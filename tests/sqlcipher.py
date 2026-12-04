@@ -6,7 +6,6 @@ changes passwords with PRAGMA rekey, and detects a wrong password through
 PRAGMA schema_version. The rest of the suite runs on unencrypted in-memory
 databases and would not notice if any of this broke.
 """
-import os
 import re
 import shutil
 import tempfile
@@ -40,17 +39,21 @@ def create(path, password):
     conn.close()
 
 
+def make_tmp(test):
+    """A temporary directory removed after the test."""
+    tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+    test.addCleanup(tmp.cleanup)
+    return tmp.name
+
+
 def read_values(conn):
     return [row[0] for row in conn.execute('SELECT value FROM secrets ORDER BY id')]
 
 
 class SQLCipherTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp()
+        self.tmp = make_tmp(self)
         self.path = Path(self.tmp) / 'test.db'
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_version_is_sqlcipher_4(self):
         conn = sqlite.connect(':memory:')
@@ -185,10 +188,7 @@ class FixtureCompatibilityTests(unittest.TestCase):
     """
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp()
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp, ignore_errors=True)
+        self.tmp = make_tmp(self)
 
     def open_fixture(self, name):
         # Work on a copy so the committed file is never modified.
@@ -206,8 +206,7 @@ def create_fixtures():
     """Regenerate tests/fixtures. Only needed if the fixtures are lost."""
     FIXTURES.mkdir(exist_ok=True)
     path = FIXTURES / 'sqlcipher4_default.db'
-    if path.exists():
-        os.remove(path)
+    path.unlink(missing_ok=True)
     create(path, PASSWORD)
 
 

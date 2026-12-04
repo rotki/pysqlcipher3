@@ -66,15 +66,12 @@ def pe_exports(data: bytes) -> list[str]:
 
 def nm_exports(path: Path) -> list[str]:
     if sys.platform == 'darwin':
-        command = ['nm', '-gUj', str(path)]
+        # Mach-O prefixes C symbols with an underscore.
+        command, prefix = ['nm', '-gUj', str(path)], '_'
     else:
-        command = ['nm', '-D', '--defined-only', '--format=just-symbols', str(path)]
+        command, prefix = ['nm', '-D', '--defined-only', '--format=just-symbols', str(path)], ''
     output = subprocess.run(command, capture_output=True, text=True, check=True).stdout
-    # Mach-O prefixes C symbols with an underscore.
-    return [
-        name.removeprefix('_') if sys.platform == 'darwin' else name
-        for name in output.split()
-    ]
+    return [name.removeprefix(prefix) for name in output.split()]
 
 
 def inspect(wheel: Path) -> tuple[int, int, list[str]]:

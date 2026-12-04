@@ -17,12 +17,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def read_versions() -> dict[str, str]:
-    sqlcipher = dict(
+def read_sqlcipher_info() -> dict[str, str]:
+    """The key=value pairs vendor/update writes to vendor/SQLCIPHER_VERSION."""
+    return dict(
         line.split('=', 1)
         for line in (ROOT / 'vendor' / 'SQLCIPHER_VERSION').read_text().splitlines()
         if '=' in line
     )
+
+
+def requested_openssl() -> str | None:
+    """The OpenSSL version conanfile.py requires, or None if none is found."""
+    match = re.search(r"openssl/([0-9][0-9a-z.]*)", (ROOT / 'conanfile.py').read_text())
+    return match.group(1) if match else None
+
+
+def read_versions() -> dict[str, str]:
+    sqlcipher = read_sqlcipher_info()
     header = (ROOT / 'vendor' / 'sqlite3.h').read_text()
     sqlite = re.search(r'#define SQLITE_VERSION\s+"([^"]+)"', header)
     if sqlite is None:
@@ -66,11 +77,10 @@ def check(v: dict[str, str]) -> list[str]:
         if text not in readme:
             problems.append(f'README.md does not mention "{text}"; update the bundled versions list.')
 
-    conanfile = (ROOT / 'conanfile.py').read_text()
-    requested = re.search(r"openssl/([0-9][0-9a-z.]*)", conanfile)
-    if requested is None or requested.group(1) != v['openssl']:
+    requested = requested_openssl()
+    if requested != v['openssl']:
         problems.append(
-            f'conanfile.py requests openssl/{requested.group(1) if requested else "?"} but '
+            f'conanfile.py requests openssl/{requested or "?"} but '
             f'conan.lock pins {v["openssl"]}; run scripts/update_conan_lock.sh.'
         )
     return problems
