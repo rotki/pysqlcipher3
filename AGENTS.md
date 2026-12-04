@@ -68,7 +68,7 @@ passing on it. If a platform could not be built locally, say which.
 - Actions and Python tools: Dependabot updates them monthly. Pin actions by full commit SHA with
   the version in a trailing comment. Regenerate hashed requirement files with
   `uv pip compile --universal -p 3.14 --generate-hashes <file>.in -o <file>.txt`.
-- Keep `build.txt` to top-level pins (conan, setuptools, wheel). cibuildwheel adds its own
+- Keep `build.txt` to top-level pins (conan, setuptools). cibuildwheel adds its own
   constraints, and pinning shared packages there conflicts with them.
 
 ## Workflows

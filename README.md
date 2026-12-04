@@ -63,7 +63,10 @@ to fetch OpenSSL (version and recipe revision pinned in `conan.lock`), builds
 it from source if no prebuilt binary matches, and links it statically together
 with the vendored SQLCipher amalgamation. You need a C compiler and Perl (for
 the OpenSSL build); Conan is installed into the isolated build environment
-automatically.
+automatically. The build keeps its own Conan home in `build/conan-home`, so
+your default Conan profile and remotes are left alone; set `CONAN_HOME` to use
+another one. Delete `build/` before running cibuildwheel locally after a native
+build, or the Linux containers may pick up binaries built for your host.
 
 ```
 # From PyPI's source distribution

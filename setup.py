@@ -70,10 +70,11 @@ def install_openssl(arch):
         settings.append('os=Windows')
     elif platform.system() == 'Darwin':
         settings.append('os=Macos')
-        if arch == 'x86_64':
-            settings.append('os.version=10.9')
-        else:
-            settings.append('os.version=11.0')
+        # Match the deployment target the wheel is tagged with (cibuildwheel
+        # sets MACOSX_DEPLOYMENT_TARGET); these defaults match its defaults.
+        default_target = '10.15' if arch == 'x86_64' else '11.0'
+        target = os.getenv('MACOSX_DEPLOYMENT_TARGET', default_target)
+        settings.append(f'os.version={target}')
         settings.append('compiler=apple-clang')
         settings.append('compiler.libcxx=libc++')
     elif platform.system() == 'Linux':
@@ -88,12 +89,13 @@ def install_openssl(arch):
     if os.path.isdir('/lib') and any(e.startswith('libc.musl') for e in os.listdir('/lib')):
         build.append('openssl*')
 
-    subprocess.run(['conan', 'profile', 'detect', '-f'], check=True)
-    # Latest openssl need center2.conan.io instead of center.conan.io
-    subprocess.run(
-        ['conan', 'remote', 'update', 'conancenter', '--url=https://center2.conan.io'],
-        check=True,
-    )
+    # Use a Conan home of our own unless the caller chose one, so building
+    # never rewrites the user's default profile or remotes. A fresh home also
+    # gets Conan's default ConanCenter remote, and keeps the paths OpenSSL
+    # embeds the same for a given checkout (see reproducible builds).
+    env = os.environ.copy()
+    env.setdefault('CONAN_HOME', os.path.abspath(os.path.join('build', 'conan-home')))
+    subprocess.run(['conan', 'profile', 'detect', '--force'], check=True, env=env)
 
     # conan.lock pins the exact recipe revisions; resolving anything outside
     # it is an error rather than a silent upgrade.
@@ -107,7 +109,7 @@ def install_openssl(arch):
         *[x for o in options for x in ('-o', o)],
         *lockfile,
         '-of', conan_output, '--deployer=direct_deploy', '--format=json', '.'
-        ], stdout=subprocess.PIPE, check=True).stdout.decode()
+        ], stdout=subprocess.PIPE, check=True, env=env).stdout.decode()
 
     conan_info = json.loads(result)
 
@@ -180,7 +182,6 @@ if __name__ == '__main__':
         ('SQLITE_ENABLE_FTS3_PARENTHESIS', '1'),
         ('SQLITE_ENABLE_FTS4', '1'),
         ('SQLITE_ENABLE_FTS5', '1'),
-        ('SQLITE_ENABLE_JSON1', '1'),
         ('SQLITE_ENABLE_LOAD_EXTENSION', '1'),
         ('SQLITE_ENABLE_RTREE', '1'),
         ('SQLITE_ENABLE_STAT4', '1'),

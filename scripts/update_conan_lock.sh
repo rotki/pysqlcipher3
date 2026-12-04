@@ -20,7 +20,7 @@ TARGETS=(
   "-s:a os=Linux -s:a arch=x86_64 -s:a compiler=gcc -s:a compiler.version=14 -s:a compiler.libcxx=libstdc++11"
   "-s:a os=Linux -s:a arch=armv8 -s:a compiler=gcc -s:a compiler.version=14 -s:a compiler.libcxx=libstdc++11"
   "-s:a os=Windows -s:a arch=x86_64 -s:a compiler=msvc -s:a compiler.version=194 -s:a compiler.runtime=dynamic -s:a compiler.cppstd=14"
-  "-s:a os=Macos -s:a os.version=10.9 -s:a arch=x86_64 -s:a compiler=apple-clang -s:a compiler.version=17 -s:a compiler.libcxx=libc++"
+  "-s:a os=Macos -s:a os.version=10.15 -s:a arch=x86_64 -s:a compiler=apple-clang -s:a compiler.version=17 -s:a compiler.libcxx=libc++"
   "-s:a os=Macos -s:a os.version=11.0 -s:a arch=armv8 -s:a compiler=apple-clang -s:a compiler.version=17 -s:a compiler.libcxx=libc++"
 )
 
