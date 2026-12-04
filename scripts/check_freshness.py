@@ -4,7 +4,11 @@
 Dependabot covers GitHub Actions and the Python build tools, but not the
 vendored SQLCipher amalgamation or the OpenSSL version in conanfile.py. This
 script fills that gap. It prints a Markdown report and exits with status 1
-when something needs updating, so a scheduled workflow can open an issue.
+when something needs updating, so a scheduled workflow can open an issue,
+and with status 2 when the check itself fails.
+
+SQLCipher is compared only against releases of the bundled major version;
+a new major changes the database format and is reported as a note.
 
 OpenSSL is checked against the ConanCenter recipe, which keeps only the latest
 patch of each OpenSSL series that upstream still supports. A pinned series
@@ -40,13 +44,33 @@ def parse_version(text: str) -> tuple[int, ...]:
 
 def check_sqlcipher() -> tuple[bool, str]:
     current = read_sqlcipher_info()['tag']
-    latest = github_api('repos/sqlcipher/sqlcipher/releases/latest')['tag_name']
+    major = parse_version(current)[0]
+    releases = [
+        release['tag_name']
+        for release in github_api('repos/sqlcipher/sqlcipher/releases?per_page=100')
+        if not release['draft'] and not release['prerelease']
+    ]
+
+    # Only the bundled major version is a drop-in update. A new major (5.x)
+    # changes the on-disk format and would lock rotki users out of their
+    # databases, so it is mentioned but never counted as outdated.
+    same_major = [tag for tag in releases if parse_version(tag)[0] == major]
+    newer_major = [tag for tag in releases if parse_version(tag)[0] > major]
+    note = ''
+    if newer_major:
+        newest = max(newer_major, key=parse_version)
+        note = (
+            f'\n  - SQLCipher `{newest}` is out. It is a new major version and is not '
+            f'compatible with existing rotki databases; do not vendor it.'
+        )
+
+    latest = max(same_major, key=parse_version, default=current)
     if parse_version(latest) > parse_version(current):
         return False, (
-            f'- [ ] **SQLCipher**: bundled `{current}`, latest release is `{latest}`. '
-            f'Run `vendor/update {latest} <commit-sha>`.'
+            f'- [ ] **SQLCipher**: bundled `{current}`, latest {major}.x release is `{latest}`. '
+            f'Run `vendor/update {latest} <commit-sha>`.{note}'
         )
-    return True, f'- SQLCipher `{current}` is the latest release.'
+    return True, f'- SQLCipher `{current}` is the latest {major}.x release.{note}'
 
 
 def check_openssl() -> tuple[bool, str]:
@@ -80,7 +104,13 @@ def check_openssl() -> tuple[bool, str]:
 
 
 def main() -> int:
-    results = [check_sqlcipher(), check_openssl()]
+    # An uncaught exception would exit with 1, which means "outdated" here, and
+    # the workflow would then write an empty report into the tracking issue.
+    try:
+        results = [check_sqlcipher(), check_openssl()]
+    except Exception as e:
+        print(f'freshness check failed: {e!r}', file=sys.stderr)
+        return 2
     report = '\n'.join(line for _, line in results)
     print(report)
 
