@@ -86,7 +86,10 @@ jobs:
     permissions:
       contents: read
     env:
-      SQLCIPHER3_VERSION: ${{ needs.version.outputs.version }}
+      # Runs that publish nothing (PRs, schedule, dispatch) have no version.
+      # Give their sdist one that differs from setup.py's default, so the
+      # check below fails if a wheel built from it stops reading PKG-INFO.
+      SQLCIPHER3_VERSION: ${{ needs.version.outputs.version || '0.0.0.dev0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -117,6 +120,10 @@ jobs:
       # version must come from the sdist's PKG-INFO, so the variable is unset.
       - name: Build and test a wheel from the sdist
         env:
+          # Since pip 26.2, `pip wheel` reads build-dependency pins only from
+          # PIP_BUILD_CONSTRAINT; older pips (the runner's is not pinned) and
+          # `python -m build` use PIP_CONSTRAINT. Set both.
+          PIP_BUILD_CONSTRAINT: ${{ github.workspace }}/.github/requirements/build.txt
           PIP_CONSTRAINT: ${{ github.workspace }}/.github/requirements/build.txt
           SQLCIPHER3_VERSION: ""
         run: |
