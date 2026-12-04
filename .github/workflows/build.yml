@@ -94,6 +94,11 @@ jobs:
       - name: Install build tools
         run: python -m pip install --require-hashes -r .github/requirements/ci.txt
 
+      # Fixed timestamps (OpenSSL's build date, file times inside the
+      # archives) so the same commit always builds byte-identical files.
+      - name: Pin timestamps to the commit time
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
       - name: Build sdist
         env:
           PIP_CONSTRAINT: ${{ github.workspace }}/.github/requirements/build.txt
@@ -146,6 +151,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # Fixed timestamps (OpenSSL's build date, file times inside the
+      # archives) so the same commit always builds byte-identical files.
+      - name: Pin timestamps to the commit time
+        shell: bash
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
       - name: Build wheels
         uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e  # v4.3.5
         with:
@@ -159,7 +170,9 @@ jobs:
           SQLCIPHER3_COMPILE_TARGET: ${{ matrix.compile_target }}
           SQLCIPHER3_VERSION: ${{ needs.version.outputs.version }}
           PIP_CONSTRAINT: ${{ github.workspace }}/.github/requirements/build.txt
-          CIBW_ENVIRONMENT_PASS_LINUX: SQLCIPHER3_COMPILE_TARGET SQLCIPHER3_VERSION
+          # macOS: keep archive member timestamps out of the link.
+          ZERO_AR_DATE: "1"
+          CIBW_ENVIRONMENT_PASS_LINUX: SQLCIPHER3_COMPILE_TARGET SQLCIPHER3_VERSION SOURCE_DATE_EPOCH
           CIBW_ENVIRONMENT_LINUX: PIP_CONSTRAINT=/project/.github/requirements/build.txt
           CIBW_BEFORE_ALL_LINUX: yum -y install perl-core
           CIBW_TEST_COMMAND: python {project}/tests/wheel_smoke.py && python {project}/tests

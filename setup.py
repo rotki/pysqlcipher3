@@ -221,6 +221,10 @@ if __name__ == '__main__':
         extra_link_args.append('CRYPT32.LIB')
         extra_link_args.append('USER32.LIB')
         extra_link_args.append('libcrypto.lib')
+        # MSVC stamps object files and the DLL with the build time; /Brepro
+        # replaces that with a content hash so rebuilds are byte-identical.
+        extra_compile_args.append('/Brepro')
+        extra_link_args.append('/Brepro')
     else:
         # Include math library, required for fts5, and crypto.
         extra_link_args.extend(['-lm', '-lcrypto'])

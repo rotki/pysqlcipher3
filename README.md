@@ -160,4 +160,8 @@ Keep OpenSSL on a supported series, preferably the current LTS.
    SQLite and OpenSSL versions, read from the pinned files.
 3. Verify a downloaded file with
    `gh attestation verify <file> --repo rotki/pysqlcipher3`.
+   Builds are reproducible: with `SOURCE_DATE_EPOCH` set to the tagged
+   commit's time (`git log -1 --format=%ct`), rebuilding the tag with the
+   same cibuildwheel setup gives byte-identical wheels.
+   `reproducibility.yml` checks this on every platform.
 4. Bump the `rotki-pysqlcipher3` pin in rotki's `pyproject.toml`.

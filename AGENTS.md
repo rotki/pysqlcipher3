@@ -79,6 +79,9 @@ passing on it. If a platform could not be built locally, say which.
 - Pass untrusted values (tag names, PR fields) to `run:` steps through `env:`, never inline
   `${{ }}`, and never through `CIBW_ENVIRONMENT`, which cibuildwheel evaluates as shell.
 - Do not add caches to `build.yml`: it publishes releases and a restored cache could poison them.
+- Keep builds reproducible: anything that embeds a timestamp or a random value must honor
+  `SOURCE_DATE_EPOCH` (MSVC uses `/Brepro`). `reproducibility.yml` builds each platform twice and
+  fails on any difference.
 
 ## Releases
 
