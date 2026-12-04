@@ -1,7 +1,7 @@
 name: Reproducible builds
 
-# Builds the cp314 wheel twice per platform, from scratch including OpenSSL,
-# and fails if the two differ. Byte-identical rebuilds let anyone check that
+# Builds every release wheel (cp314 and cp314t on each target in build.yml)
+# twice, from scratch including OpenSSL, and fails if the two differ. Byte-identical rebuilds let anyone check that
 # a published wheel came from the tagged sources.
 
 on:
@@ -30,28 +30,38 @@ jobs:
   rebuild:
     name: Rebuild ${{ matrix.out }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    # Two builds of both ABIs; the slowest (Windows) took 18 minutes with cp314 only.
+    timeout-minutes: 60
     permissions:
       contents: read
     strategy:
       fail-fast: false
+      # Keep in step with the wheels matrix in build.yml.
       matrix:
         include:
           - os: ubuntu-24.04
             cibw_archs: x86_64
             compile_target: x86_64
             out: x86_64-manylinux
+          - os: ubuntu-24.04-arm
+            cibw_archs: aarch64
+            compile_target: armv8
+            out: armv8-manylinux
           - os: windows-2025
             cibw_archs: AMD64
             compile_target: x86_64
             out: x86_64-windows
+          - os: macos-15-intel
+            cibw_archs: x86_64
+            compile_target: x86_64
+            out: x86_64-macos
           - os: macos-15
             cibw_archs: arm64
             compile_target: armv8
             out: armv8-macos
-    # Everything else comes from pyproject.toml, as in build.yml.
+    # Everything else, including which Pythons to build, comes from
+    # pyproject.toml, as in build.yml.
     env:
-      CIBW_BUILD: cp314-*
       CIBW_ARCHS: ${{ matrix.cibw_archs }}
       CIBW_TEST_SKIP: "*"
       SQLCIPHER3_COMPILE_TARGET: ${{ matrix.compile_target }}
