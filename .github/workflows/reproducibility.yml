@@ -49,18 +49,14 @@ jobs:
             cibw_archs: arm64
             compile_target: armv8
             out: armv8-macos
+    # Everything else comes from pyproject.toml, as in build.yml.
     env:
       CIBW_BUILD: cp314-*
       CIBW_ARCHS: ${{ matrix.cibw_archs }}
-      CIBW_BUILD_FRONTEND: build
       CIBW_TEST_SKIP: "*"
       SQLCIPHER3_COMPILE_TARGET: ${{ matrix.compile_target }}
       SQLCIPHER3_VERSION: 0.0.0
-      ZERO_AR_DATE: "1"
       PIP_CONSTRAINT: ${{ github.workspace }}/.github/requirements/build.txt
-      CIBW_ENVIRONMENT_PASS_LINUX: SQLCIPHER3_COMPILE_TARGET SQLCIPHER3_VERSION SOURCE_DATE_EPOCH
-      CIBW_ENVIRONMENT_LINUX: PIP_CONSTRAINT=/project/.github/requirements/build.txt
-      CIBW_BEFORE_ALL_LINUX: yum -y install perl-core
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

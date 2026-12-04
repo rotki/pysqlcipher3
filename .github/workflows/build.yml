@@ -65,6 +65,8 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  # Runs alongside the builds (each wheel also runs the suite) and gates
+  # publishing through attest and publish_testpypi.
   tests:
     name: Run tests
     permissions:
@@ -74,8 +76,7 @@ jobs:
 
   sdist:
     name: Build source distribution
-    needs: [version, tests]
-    if: ${{ !cancelled() && needs.tests.result == 'success' && needs.version.result == 'success' }}
+    needs: [version]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -115,8 +116,7 @@ jobs:
 
   wheels:
     name: Build ${{ matrix.out }} wheels
-    needs: [version, tests]
-    if: ${{ !cancelled() && needs.tests.result == 'success' && needs.version.result == 'success' }}
+    needs: [version]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     permissions:
@@ -161,21 +161,15 @@ jobs:
         uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e  # v4.3.5
         with:
           output-dir: wheelhouse
+        # The rest of the cibuildwheel config is in pyproject.toml.
         env:
-          CIBW_BUILD_FRONTEND: build
           CIBW_ARCHS: ${{ matrix.cibw_archs }}
           # Plain variables are inherited on macOS and Windows and passed into
-          # the Linux container, so they never go through cibuildwheel's
-          # shell-style CIBW_ENVIRONMENT evaluation.
+          # the Linux container (environment-pass), so they never go through
+          # cibuildwheel's shell-style environment evaluation.
           SQLCIPHER3_COMPILE_TARGET: ${{ matrix.compile_target }}
           SQLCIPHER3_VERSION: ${{ needs.version.outputs.version }}
           PIP_CONSTRAINT: ${{ github.workspace }}/.github/requirements/build.txt
-          # macOS: keep archive member timestamps out of the link.
-          ZERO_AR_DATE: "1"
-          CIBW_ENVIRONMENT_PASS_LINUX: SQLCIPHER3_COMPILE_TARGET SQLCIPHER3_VERSION SOURCE_DATE_EPOCH
-          CIBW_ENVIRONMENT_LINUX: PIP_CONSTRAINT=/project/.github/requirements/build.txt
-          CIBW_BEFORE_ALL_LINUX: yum -y install perl-core
-          CIBW_TEST_COMMAND: python {project}/tests/wheel_smoke.py && python {project}/tests
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -196,7 +190,7 @@ jobs:
   attest:
     name: Attest build provenance
     if: ${{ startsWith(github.ref, 'refs/tags/') }}
-    needs: [sdist, wheels]
+    needs: [tests, sdist, wheels]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -216,7 +210,7 @@ jobs:
   publish_testpypi:
     name: Publish to TestPyPI
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    needs: [version, sdist, wheels]
+    needs: [version, tests, sdist, wheels]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
