@@ -12,8 +12,16 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 CONAN="${CONAN:-conan}"
-LOCK=conan.lock
+# Build into a temporary file and replace conan.lock only once every target
+# resolved, so a failure leaves the committed lockfile untouched.
+LOCK="$(mktemp "$ROOT/conan.lock.XXXXXX")"
+trap 'rm -f "$LOCK"' EXIT
 rm -f "$LOCK"
+
+# Conan refuses to run without a default profile, which a fresh Conan home
+# (or the private one setup.py uses) does not have yet. The settings below
+# override everything that matters in it.
+"$CONAN" profile detect --exist-ok >/dev/null
 
 # os, arch, compiler settings for each wheel target in build.yml
 TARGETS=(
@@ -34,4 +42,5 @@ for target in "${TARGETS[@]}"; do
     -o 'openssl/*:no_zlib=True' "${lock_args[@]}"
 done
 
-echo "Wrote $LOCK"
+mv "$LOCK" conan.lock
+echo "Wrote conan.lock"
