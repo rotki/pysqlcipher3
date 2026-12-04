@@ -18,7 +18,8 @@ Map:
   against every built wheel.
 - `.github/requirements/`: pinned CI and build tools. `*.in` files are the inputs, `*.txt` the
   compiled output.
-- `scripts/`: lockfile regeneration and the freshness check.
+- `scripts/`: lockfile regeneration, the freshness check, bundled-version notes and the wheel
+  size/export report.
 
 ## Commands and validation
 
@@ -36,6 +37,10 @@ uv venv -p 3.14t .venv-ft && uv pip install -p .venv-ft setuptools
 
 # Build a release-style wheel (static OpenSSL via Conan).
 uvx cibuildwheel==<version in build.yml> --platform linux --only cp314-manylinux_x86_64
+
+# Wheel size and exports: the extension must export only PyInit__sqlite3.
+# CI runs this on every wheel and fails otherwise.
+python scripts/wheel_report.py --check wheelhouse/*.whl
 
 # Lint workflow changes; CI runs the same.
 uv pip install --require-hashes -r .github/requirements/lint.txt
