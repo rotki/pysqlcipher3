@@ -241,6 +241,11 @@ if __name__ == '__main__':
             '-Wl,-exported_symbol,_PyInit__sqlite3',
             '-Wl,-dead_strip',
             '-Wl,-x',
+            # Drop the debug map, which records the absolute paths and
+            # modification times of the object files. Those come from
+            # cibuildwheel's random temporary directory, so without this two
+            # builds of the same commit differ.
+            '-Wl,-S',
         ])
     elif sys.platform.startswith('linux'):
         extra_compile_args.extend([
