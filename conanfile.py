@@ -20,6 +20,8 @@ TRIMMED = [
     'cms', 'comp', 'ct', 'ocsp', 'rfc3779', 'srp', 'srtp', 'ts',
     'dgram', 'sock', 'ssl3', 'tls1',
     'async', 'engine', 'legacy', 'module', 'dso',
+    # The FIPS provider is a loadable module, which 'module' rules out.
+    'fips',
     'deprecated',
     # The openssl command-line tool.
     'apps',
