@@ -120,6 +120,45 @@ class SQLCipherTests(unittest.TestCase):
         self.assertEqual(len(read_values(new)), 2)
         new.close()
 
+    def roundtrip(self, name, settings):
+        """Create a database with the given cipher settings and reopen it."""
+        path = Path(self.tmp) / f'{name}.db'
+        for _ in range(2):
+            conn = connect(path, PASSWORD)
+            for pragma in settings:
+                conn.execute(pragma)
+            if not path.stat().st_size:
+                conn.execute('CREATE TABLE secrets (id INTEGER PRIMARY KEY, value TEXT)')
+                conn.execute("INSERT INTO secrets (value) VALUES ('plaintext-marker-mode')")
+            self.assertEqual(read_values(conn), ['plaintext-marker-mode'])
+            conn.close()
+        self.assertNotIn(b'plaintext-marker', path.read_bytes())
+
+    # OpenSSL is built with only what SQLCipher needs (see conanfile.py).
+    # These cover every algorithm SQLCipher can be asked to use, so dropping
+    # one that a database still depends on fails here.
+    def test_compatibility_modes(self):
+        # 1 to 3 are how SQLCipher 1.x to 3.x databases are opened (SHA-1
+        # based), 4 is the current default.
+        for version in (1, 2, 3, 4):
+            with self.subTest(cipher_compatibility=version):
+                self.roundtrip(f'compat{version}', [f'PRAGMA cipher_compatibility={version}'])
+
+    def test_kdf_and_hmac_algorithms(self):
+        for algorithm in ('SHA1', 'SHA256', 'SHA512'):
+            with self.subTest(algorithm=algorithm):
+                self.roundtrip(f'alg-{algorithm}', [
+                    f'PRAGMA cipher_kdf_algorithm=PBKDF2_HMAC_{algorithm}',
+                    f'PRAGMA cipher_hmac_algorithm=HMAC_{algorithm}',
+                ])
+
+    def test_plaintext_header(self):
+        # Used to let iOS recognize WAL databases; needs an explicit salt.
+        self.roundtrip('plaintext-header', [
+            'PRAGMA cipher_plaintext_header_size=32',
+            "PRAGMA cipher_salt=\"x'00112233445566778899aabbccddeeff'\"",
+        ])
+
     def test_wal_mode_stays_encrypted(self):
         conn = connect(self.path, PASSWORD)
         self.assertEqual(conn.execute('PRAGMA journal_mode=WAL').fetchone()[0], 'wal')
