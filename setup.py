@@ -91,6 +91,10 @@ def install_openssl(arch):
     if platform.system() == 'Windows':
         options.append('openssl/*:openssldir=C:/Program Files/Common Files/SSL')
         options.append('openssl/*:no_autoload_config=True')
+        # The nmake build passes some sources to cl by absolute path, so the
+        # random build folder also ends up in the __FILE__ strings OpenSSL
+        # keeps for error reports. Leave the file names out.
+        options.append('openssl/*:no_filenames=True')
     elif platform.system() == 'Darwin':
         options.append('openssl/*:openssldir=/usr/local/ssl')
         options.append('openssl/*:no_autoload_config=True')
