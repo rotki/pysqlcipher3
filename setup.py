@@ -224,15 +224,25 @@ if __name__ == '__main__':
         # Include math library, required for fts5, and crypto.
         extra_link_args.extend(['-lm', '-lcrypto'])
 
-    # Trim the statically linked libraries. Only the Python init function
-    # has to be visible, so dropping unused sections and debug info and
-    # hiding OpenSSL's symbols shrinks the module without changing behavior.
-    # Hidden OpenSSL symbols also cannot clash with another libcrypto loaded
-    # in the same process (e.g. the one behind Python's ssl module).
+    # Export only the Python init function (PyMODINIT_FUNC marks it visible).
+    # Keeping SQLite's and OpenSSL's symbols private means our calls can never
+    # bind to a plain SQLite or another libcrypto already loaded in the
+    # process, which could silently bypass encryption. It also lets the
+    # linker drop unused code and shrinks the module.
+    # scripts/wheel_report.py --check enforces this for every built wheel.
     if sys.platform == 'darwin':
-        extra_link_args.extend(['-Wl,-dead_strip', '-Wl,-x'])
+        extra_compile_args.append('-fvisibility=hidden')
+        extra_link_args.extend([
+            '-Wl,-exported_symbol,_PyInit__sqlite3',
+            '-Wl,-dead_strip',
+            '-Wl,-x',
+        ])
     elif sys.platform.startswith('linux'):
-        extra_compile_args.extend(['-ffunction-sections', '-fdata-sections'])
+        extra_compile_args.extend([
+            '-fvisibility=hidden',
+            '-ffunction-sections',
+            '-fdata-sections',
+        ])
         extra_link_args.extend([
             '-Wl,--gc-sections',
             '-Wl,--exclude-libs,ALL',
