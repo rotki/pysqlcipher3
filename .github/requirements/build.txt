@@ -2,5 +2,5 @@
 # constraints through PIP_CONSTRAINT in build.yml. Only top-level pins:
 # cibuildwheel adds its own constraints for shared packages (certifi,
 # packaging, requests, ...), and duplicating them here would conflict.
-conan==2.35.0
+conan==2.36.0
 setuptools==84.2.1
